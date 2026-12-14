@@ -87,6 +87,7 @@ unchanged.
 | `(await graph.diff(since)).timeline()` | `diffTimeline(await graph.diff(since))` |
 | `graph.check_answerable(q, terms=[...])`, `graph.readiness()`, `graph.namespaces()`, `graph.export_obsidian()`, `graph.export_facts()`, `graph.export_snapshot()`, `graph.import_snapshot(rows)`, `graph.drop_namespace(dry_run=True)`, `graph.suggest_schema(extend=True)` | `graph.checkAnswerable(q, { terms: [...] })`, `graph.readiness()`, `graph.namespaces()`, `graph.exportObsidian()`, `graph.exportFacts()`, `graph.exportSnapshot()`, `graph.importSnapshot(rows)`, `graph.dropNamespace({ dry_run: true })`, `graph.suggestSchema({ extend: true })` |
 | `graph.relations.certify(id, by="hr")` | `graph.relations.certify(id, { by: "hr" })` |
+| `graph.relations.end(id, at="2004-03-01")` | `graph.relations.end(id, { at: "2004-03-01" })` |
 
 `await using` needs TypeScript 5.2+ or Node 24+. In plain JavaScript on Node 20
 to 22, call `await graph.close()` in a `finally` block.

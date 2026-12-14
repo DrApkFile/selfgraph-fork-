@@ -3134,6 +3134,8 @@ def invalidated_note(rel: Relation | Preference) -> str:
     @return (str): the description.
     """
     kind = "preference" if isinstance(rel, Preference) else "relation"
+    if rel.invalidated_by is None:
+        return f"{kind} {rel.id} was ended at {json_iso(rel.invalidated_at)}"
     return f"{kind} {rel.id} was invalidated by {rel.invalidated_by} at {json_iso(rel.invalidated_at)}"
 
 
@@ -3798,11 +3800,11 @@ async def require_max_count(
         admitted.add(rid)
 
 
-def _retired(edge: dict, by: str, at: datetime, known: datetime, *, in_place: bool = False) -> dict:
-    """Mark a relation version as no longer current because a newer relation superseded it.
+def _retired(edge: dict, by: str | None, at: datetime, known: datetime, *, in_place: bool = False) -> dict:
+    """Mark a relation version as no longer current because a newer relation superseded it, or because it ended.
 
     @param edge (dict): the edge row, current or already retired.
-    @param by (str): the id of the relation that superseded it.
+    @param by (str | None): the id of the relation that superseded it, or None when it ended with no successor.
     @param at (datetime): the superseding relation's effective time.
     @param known (datetime): when the retirement is written, for reads with known_at.
     @param in_place (bool): rewrite an already retired version under its own revision instead of adding one.
@@ -3960,14 +3962,14 @@ async def rival_relations(
 
 
 async def retire_relations(
-    runner: Any, ns: str, retirements: Iterable[tuple[dict, str, datetime]], known: datetime
+    runner: Any, ns: str, retirements: Iterable[tuple[dict, str | None, datetime]], known: datetime
 ) -> list[Relation]:
     """Retire current relations, each once, by the first retirement named for it.
 
     @param runner (Any): graph runner.
     @param ns (str): namespace.
-    @param retirements (Iterable[tuple[dict, str, datetime]]): each current edge row with what retired it (a relation
-        or source version id) and when.
+    @param retirements (Iterable[tuple[dict, str | None, datetime]]): each current edge row with what retired it (a
+        relation or source version id, or None when it ended with no successor) and when.
     @param known (datetime): the timestamp of the write that retires them.
     @return (list[Relation]): the retired versions.
     """
@@ -5862,6 +5864,34 @@ async def certify_relation(
     if rows:
         rel.outcome = "updated"
     return rel
+
+
+async def end_relation(runner: Any, ns: str, rid: str, at: Any, known: datetime) -> Relation:
+    """Retire the current version of a relation at a time, with no relation replacing it, keeping its history.
+
+    @param runner (Any): graph runner.
+    @param ns (str): namespace.
+    @param rid (str): relation id.
+    @param at (Any): when the relation stopped being true, as parse_time reads it.
+    @param known (datetime): when the end is written, for reads with known_at.
+    @return (Relation): the retired version; raises ValidationError for a retired relation or a time before it began.
+    """
+    _ids._require_str("relation id", rid)
+    when = parse_time(at, "at")
+    if when is None:
+        raise ValidationError(f"ending relation {rid} needs at, the time it stopped being true", field="at")
+    current = await _lock_current(
+        runner, ns, rid, "relation", get_relation_current, _is_relation_type, lambda rel: (L_ENTITY, rel.from_entity)
+    )
+    if when <= effective_time(current):
+        raise ValidationError(
+            f"relation {rid} took effect at {json_iso(effective_time(current))}; at must be later", field="at"
+        )
+    edge = await runner.get_current_edge(ns, rid) or await _newest_edge(runner, ns, rid, _is_relation_type)
+    if edge is None:
+        raise NotFoundError("Relation", rid, namespace=ns)
+    [ended] = await retire_relations(runner, ns, [(edge, None, when)], known)
+    return ended
 
 
 async def _revision_to_correct(

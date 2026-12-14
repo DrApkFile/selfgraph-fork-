@@ -4423,6 +4423,23 @@ async def write(graph):
             await error_of(by_hand.entities.merge("company:acme", "company:acme-widget")),
         ],
     }
+    ending = SelfGraph(store=graph.store, namespace=f"{graph.namespace}_end")
+    await ending.insert.facts({"entities": [{"type": "Person", "name": "Ann"}, {"type": "Company", "name": "Acme"}]})
+    board = await ending.relations.create("person:ann", "BOARD_MEMBER_OF", "company:acme", event_time="2001-03-01")
+    left = await ending.relations.end(board.id, at="2004-03-01")
+    advises = await ending.relations.create("person:ann", "ADVISES", "company:acme", event_time="2010-01-01")
+    out["relation_end"] = to_jsonable(
+        {
+            "ended": [left.is_current, left.invalidated_at, left.invalidated_by, left.revision],
+            "listed": [r.id for r in (await ending.relations.list()).items],
+            "versions": len(await ending.relations.versions(board.id)),
+            "errors": [
+                await error_of(ending.relations.end(board.id, at="2005-01-01")),
+                await error_of(ending.relations.end(advises.id, at="2009-01-01")),
+                await error_of(ending.relations.end("relation:missing", at="2005-01-01")),
+            ],
+        }
+    )
     replaced_src = SelfGraph(store=graph.store, namespace=f"{graph.namespace}_replace_src", extraction="regex")
     rv1 = await replaced_src.insert.text("Alice works at Acme. Alice knows Bob.", source_id="hr")
     await replaced_src.relations.certify(rv1.relations[1].id, by="hr")

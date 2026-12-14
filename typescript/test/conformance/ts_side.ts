@@ -5334,6 +5334,28 @@ export async function write(graph: SelfGraph): Promise<Record<string, unknown>> 
       await errorOf(() => byHand.entities.merge("company:acme", "company:acme-widget")),
     ],
   };
+  const ending = new SelfGraph(graph.store, { namespace: `${graph.namespace}_end` });
+  await ending.insert.facts({
+    entities: [
+      { type: "Person", name: "Ann" },
+      { type: "Company", name: "Acme" },
+    ],
+  });
+  const board = await ending.relations.create("person:ann", "BOARD_MEMBER_OF", "company:acme", {
+    event_time: "2001-03-01",
+  });
+  const left = await ending.relations.end(board.id, { at: "2004-03-01" });
+  const advises = await ending.relations.create("person:ann", "ADVISES", "company:acme", { event_time: "2010-01-01" });
+  out.relation_end = toJsonable({
+    ended: [left.is_current, left.invalidated_at, left.invalidated_by, left.revision],
+    listed: (await ending.relations.list()).items.map((r) => r.id),
+    versions: (await ending.relations.versions(board.id)).length,
+    errors: [
+      await errorOf(() => ending.relations.end(board.id, { at: "2005-01-01" })),
+      await errorOf(() => ending.relations.end(advises.id, { at: "2009-01-01" })),
+      await errorOf(() => ending.relations.end("relation:missing", { at: "2005-01-01" })),
+    ],
+  });
   const replacedSrc = new SelfGraph(graph.store, {
     namespace: `${graph.namespace}_replace_src`,
     extraction: "regex",

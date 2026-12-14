@@ -361,6 +361,29 @@ relation.
 Creating a retired relation again reasserts it as the next revision, carrying
 nothing over, with a `relation_reasserted` warning on the `selfgraph` logger.
 
+### Ending a relation
+
+`end(id, at=T)` records that a relation stopped being true at T with nothing
+replacing it, such as a board seat someone left or a contract that expired.
+The current version is retired in place with `invalidated_at=T` and no
+`invalidated_by`, since nothing replaced it, so its history stays.
+
+```python
+seat = await graph.relations.create("person:ann", "BOARD_MEMBER_OF", "company:acme", event_time="2001-03-01")
+await graph.relations.end(seat.id, at="2004-03-01")
+await graph.retrieve("Ann", as_of="2002-01-01")   # still has the seat
+await graph.retrieve("Ann", as_of="2006-01-01")   # no longer does
+```
+
+- An `as_of` read before T, and a `valid_from` to `valid_to` range that starts
+  before T, still return it. A later read, and `list`, do not.
+- It no longer holds a [max_count](schema.md#contradictions) slot, so a later
+  relation at that endpoint takes the slot without retiring anything.
+- A T at or before the version's own start fails with `invalid_argument` and
+  `field="at"`. An ended or retired relation fails with `relation_invalidated`.
+  Creating it again reasserts it, as for any retired relation.
+- TypeScript: `graph.relations.end(id, { at })`.
+
 ### Correcting a start time
 
 `update(id, event_time=T)` says the new values start at T, so the version

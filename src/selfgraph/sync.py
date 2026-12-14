@@ -93,6 +93,7 @@ class _SyncRelations(_SyncResource):
     update_many = _sync(Relations.update_many)
     evidence = _sync(Relations.evidence)
     versions = _sync(Relations.versions)
+    end = _sync(Relations.end)
     certify = _sync(Relations.certify)
     uncertify = _sync(Relations.uncertify)
     delete = _sync(Relations.delete)

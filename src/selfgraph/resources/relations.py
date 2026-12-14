@@ -347,6 +347,20 @@ class Relations(Resource):
             raise NotFoundError("Relation", id, namespace=self._c.namespace)
         return versions
 
+    async def end(self, id: str, *, at: date | str, **options: Unpack[_NoOptions]) -> Relation:
+        """Record that a relation stopped being true at a time, with nothing replacing it, keeping its versions.
+
+        Reads with as_of or a valid_from to valid_to range see it until then, and it no longer holds a max_count slot.
+        Creating the same relation again reasserts it.
+
+        @param id (str): the relation id.
+        @param at (date | str): when it stopped being true, later than when its current version took effect.
+        @return (Relation): the retired version, with invalidated_at set to at.
+        """
+        check_options("relations.end", options, ["at"])
+        _ops._validate_own_id("relation", id)
+        return await self._c._write(_ops.end_relation, id, at, now())
+
     async def certify(self, id: str, *, by: str, **options: Unpack[_NoOptions]) -> Relation:
         """Mark the current version of a relation as verified, in place, without a new version.
 

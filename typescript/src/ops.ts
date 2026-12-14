@@ -3233,7 +3233,9 @@ function requireSameEnds(
  * @return (string): the description.
  */
 export const invalidatedNote = (rel: Relation | Preference): string =>
-  `${"stance" in rel ? "preference" : "relation"} ${rel.id} was invalidated by ${rel.invalidated_by} at ${jsonIso(rel.invalidated_at as Date)}`;
+  rel.invalidated_by == null
+    ? `${"stance" in rel ? "preference" : "relation"} ${rel.id} was ended at ${jsonIso(rel.invalidated_at as Date)}`
+    : `${"stance" in rel ? "preference" : "relation"} ${rel.id} was invalidated by ${rel.invalidated_by} at ${jsonIso(rel.invalidated_at as Date)}`;
 
 /**
  * Return the highest revision of a relation, current or not.
@@ -4029,13 +4031,13 @@ export async function requireMaxCount(
  * Mark a relation version as no longer current because a newer relation superseded it.
  *
  * @param edge (EdgeRow): the edge row, current or already retired.
- * @param by (string): the id of the relation that superseded it.
+ * @param by (string | null): the id of the relation that superseded it, or null when it ended with no successor.
  * @param at (Date): the superseding relation's effective time.
  * @param known (Date): when the retirement is written, for reads with known_at.
  * @param inPlace (boolean): rewrite an already retired version under its own revision instead of adding one.
  * @return (EdgeRow): the edge row with its version retired.
  */
-function retiredEdge(edge: EdgeRow, by: string, at: Date, known: Date, inPlace = false): EdgeRow {
+function retiredEdge(edge: EdgeRow, by: string | null, at: Date, known: Date, inPlace = false): EdgeRow {
   const props: Record<string, unknown> = {
     ...edge.props,
     is_current: false,
@@ -4150,15 +4152,15 @@ export async function rivalRelations(
  *
  * @param runner (Runner): the graph runner.
  * @param ns (string): the namespace.
- * @param retirements (Iterable<readonly [EdgeRow, string, Date]>): each current edge row with what retired it (a
- * relation or source version id) and when.
+ * @param retirements (Iterable<readonly [EdgeRow, string | null, Date]>): each current edge row with what retired it
+ * (a relation or source version id, or null when it ended with no successor) and when.
  * @param known (Date): the timestamp of the write that retires them.
  * @return (Relation[]): the retired versions.
  */
 export async function retireRelations(
   runner: Runner,
   ns: string,
-  retirements: Iterable<readonly [EdgeRow, string, Date]>,
+  retirements: Iterable<readonly [EdgeRow, string | null, Date]>,
   known: Date,
 ): Promise<Relation[]> {
   const gone = new Map<string, EdgeRow>();
@@ -6292,6 +6294,44 @@ export async function certifyRelation(
   }
   if (rows.length) rel.outcome = "updated";
   return rel;
+}
+
+/**
+ * Retire the current version of a relation at a time, with no relation replacing it, keeping its history.
+ *
+ * @param runner (Runner): graph runner.
+ * @param ns (string): namespace.
+ * @param rid (string): relation id.
+ * @param at (unknown): when the relation stopped being true, as parseTime reads it.
+ * @param known (Date): when the end is written, for reads with known_at.
+ * @return (Promise<Relation>): the retired version; throws ValidationError for a retired relation or a time before it began.
+ */
+export async function endRelation(
+  runner: Runner,
+  ns: string,
+  rid: string,
+  at: unknown,
+  known: Date,
+): Promise<Relation> {
+  requireStr("relation id", rid);
+  const when = parseTime(at, "at");
+  if (when === null) {
+    throw new ValidationError(`ending relation ${rid} needs at, the time it stopped being true`, { field: "at" });
+  }
+  const current = await lockCurrent(runner, ns, rid, "relation", getRelationCurrent, newestRelation, (r) => [
+    L_ENTITY,
+    r.from_entity,
+  ]);
+  if (when.getTime() <= effectiveTime(current).getTime()) {
+    throw new ValidationError(`relation ${rid} took effect at ${jsonIso(effectiveTime(current))}; at must be later`, {
+      field: "at",
+    });
+  }
+  const edge =
+    (await runner.getCurrentEdge(ns, rid)) ?? newestEdge(await typedEdgeVersions(runner, ns, rid, isRelationType));
+  if (edge === null) throw new NotFoundError("Relation", rid, undefined, { namespace: ns });
+  const [ended] = await retireRelations(runner, ns, [[edge, null, when]], known);
+  return ended!;
 }
 
 /**

@@ -93,6 +93,7 @@ const UPDATE_KEYS = keysOf<RelationUpdateOptions>({
   evidence: true,
 });
 const CERTIFY_KEYS = keysOf<{ by: string }>({ by: true });
+const END_KEYS = keysOf<{ at: Date | string }>({ at: true });
 
 export class Relations extends Resource {
   /**
@@ -335,6 +336,21 @@ export class Relations extends Resource {
     );
     if (!versions.length) throw new NotFoundError("Relation", id, undefined, { namespace: this.graph.namespace });
     return versions;
+  }
+
+  /**
+   * Record that a relation stopped being true at a time, with nothing replacing it, keeping its versions.
+   *
+   * Reads with as_of or a valid_from to valid_to range see it until then, and it no longer holds a max_count slot. Creating the same relation again reasserts it.
+   *
+   * @param id (string): the relation id.
+   * @param options ({ at: Date | string }): when it stopped being true, later than when its current version took effect.
+   * @return (Relation): the retired version, with invalidated_at set to at.
+   */
+  async end(id: string, options: { at: Date | string }): Promise<Relation> {
+    checkOptions("relations.end", options, END_KEYS);
+    ops.validateOwnId("relation", id);
+    return this.graph.write((tx, ns) => ops.endRelation(tx, ns, id, options.at, now()));
   }
 
   /**
