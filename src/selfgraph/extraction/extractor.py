@@ -79,6 +79,7 @@ class RelationOut(BaseModel):
     to_entity: str = Field(validation_alias=AliasChoices("to_entity", "to_name"))
     properties: dict[str, Any] = Field(default_factory=dict)
     event_time: str | None = None
+    ended_at: str | None = None
     _evidence: EvidenceInput | None = PrivateAttr(default=None)
 
     @property
@@ -111,6 +112,17 @@ def _lenient_event_time(value: str | None) -> datetime | None:
         return parse_time(text, "event_time", relative=False)
     except ValidationError:
         return None
+
+
+def _lenient_span(event_time: str | None, ended_at: str | None) -> tuple[datetime | None, datetime | None]:
+    """Parse an extracted start and end; an end kept needs a start before it, and an end without one is dropped.
+
+    @param event_time (str | None): the extracted event_time.
+    @param ended_at (str | None): the extracted ended_at.
+    @return (tuple[datetime | None, datetime | None]): the start and the end, each None when absent or not kept.
+    """
+    start, end = _lenient_event_time(event_time), _lenient_event_time(ended_at)
+    return start, end if start is not None and end is not None and end > start else None
 
 
 class RelationsOut(BaseModel):
@@ -702,7 +714,9 @@ class LLMExtractor(_WarningSink):
                 key in held.properties and not _json_equal(held.properties[key], value) for key, value in props.items()
             )
 
-        def add_relation(from_id: str, rtype: str, to_id: str, props=None, event_time=None, evidence=None) -> str:
+        def add_relation(
+            from_id: str, rtype: str, to_id: str, props=None, event_time=None, evidence=None, ended_at=None
+        ) -> str:
             rid = _ids.relation_id(from_id, rtype, to_id)
             _reject_reserved_rel_type(_ids.normalize_rel_type(rtype), rtype)
             props = dict(props or {})
@@ -723,6 +737,8 @@ class LLMExtractor(_WarningSink):
             relation.properties.update(props)
             if event_time is not None:
                 relation.event_time = event_time
+            if ended_at is not None:
+                relation.ended_at = ended_at
             if evidence is not None and evidence not in relation.evidence:
                 relation.evidence.append(evidence)
             return rid
@@ -743,9 +759,8 @@ class LLMExtractor(_WarningSink):
                         promoted.append(pref)
                         promoted_ends.append((from_id, to_id))
                         continue
-                    rid = add_relation(
-                        from_id, rel.type, to_id, rel.properties, _lenient_event_time(rel.event_time), rel._evidence
-                    )
+                    start, end = _lenient_span(rel.event_time, rel.ended_at)
+                    rid = add_relation(from_id, rel.type, to_id, rel.properties, start, rel._evidence, end)
                     rows[rid] = rows.get(rid, 0) + 1
                 except ValidationError as exc:
                     _dropped(sink, "relation", exc, rel.type)

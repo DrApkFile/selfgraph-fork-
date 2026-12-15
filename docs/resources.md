@@ -450,6 +450,23 @@ ended.invalidated_at   # 2004-03-01, with no invalidated_by
 - TypeScript: `graph.relations.end(id, { at, evidence })`. CLI:
   `selfgraph relation end ID [--at T] [--evidence JSON]`. MCP: `end_relation` (write profile).
 
+When the end is known at insert time, give it as `ended_at` on the relation in
+`insert.facts`. The relation is written already ended, the same as an insert
+followed by `end`, and in one insert it frees its slot for a later relation at
+that endpoint:
+
+```python
+await graph.insert.facts({"relations": [
+    {"from_entity": "person:ann", "type": "WORKS_AT", "to_entity": "org:acme",
+     "event_time": "1985-01-01", "ended_at": "1989-01-01"},
+]})
+```
+
+An `ended_at` at or before the relation's start fails with `invalid_argument`
+and `field="ended_at"`, and nothing is written. Built-in extraction fills
+`ended_at` when the text says when a relationship stopped, and keeps it only
+when a start before it was extracted too.
+
 ## Preferences
 
 A preference records that a subject prefers or avoids a value entity along a key.

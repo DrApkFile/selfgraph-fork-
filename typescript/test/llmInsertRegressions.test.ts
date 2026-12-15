@@ -113,6 +113,32 @@ it.each(["", "   "])("339 drops empty extracted property %j", async (key) => {
   });
 });
 
+it("an extracted ended_at ends the relation it comes with", async () => {
+  const spans: Array<[string, string | null, string]> = [
+    ["WORKED_AT", "1985", "1989"],
+    ["ADVISED", null, "1989"],
+    ["VISITED", "1989", "1985"],
+  ];
+  const relations = spans.map(([type, start, end]) => ({
+    from_name: "A",
+    type,
+    to_name: "C",
+    event_time: start,
+    ended_at: end,
+  }));
+  const g = graph({ llm: client({}, {}, undefined, relations), extraction: "llm" });
+  const result = await g.insert.text("A worked at C from 1985 to 1989.");
+  expect(result.warnings).toEqual([]);
+  const ended = Object.fromEntries(
+    result.relations.map((r) => [r.type, [r.is_current, r.invalidated_at?.toISOString() ?? null, r.invalidated_by]]),
+  );
+  expect(ended).toEqual({
+    WORKED_AT: [false, "1989-01-01T00:00:00.000Z", null],
+    ADVISED: [true, null, null],
+    VISITED: [true, null, null],
+  });
+});
+
 class UpstreamError extends Error {
   override name = "UpstreamError";
 }

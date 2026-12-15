@@ -1415,6 +1415,13 @@ export async function validateFacts(
   for (const [at, rel] of facts.relations.entries()) {
     validateOwnId("relation", rel.id);
     requireDatetime("relation event_time", rel.event_time);
+    requireDatetime("relation ended_at", rel.ended_at);
+    if (rel.ended_at != null && rel.event_time != null && rel.ended_at.getTime() <= rel.event_time.getTime()) {
+      throw new ValidationError(
+        `relation ended_at ${jsonIso(rel.ended_at)} must be later than its event_time ${jsonIso(rel.event_time)}`,
+        { field: "ended_at" },
+      );
+    }
     rejectReservedRelType(ids.normalizeRelType(rel.type), rel.type);
     if (!Array.isArray(rel.evidence))
       throw new ValidationError(`relation evidence must be a list, got ${typeName(rel.evidence)}`);
@@ -4030,6 +4037,30 @@ export async function requireMaxCount(
 }
 
 /**
+ * End the current version an insert writes at the ended_at its input gives, as relations.end would afterwards.
+ *
+ * The version is ended before contradictions are settled, so it holds no max_count slot and a later relation at
+ * that endpoint takes the slot without retiring it.
+ *
+ * @param edge (EdgeRow): the current edge row the insert writes.
+ * @param at (Date): the input's ended_at.
+ * @param known (Date): when the insert is written, for reads with known_at.
+ * @return (EdgeRow): the edge row ended in place; throws ValidationError for an ended_at at or before its start.
+ */
+function endedEdge(edge: EdgeRow, at: Date, known: Date): EdgeRow {
+  const start = effectiveTime(relationOf(edge));
+  if (at.getTime() <= start.getTime()) {
+    throw new ValidationError(
+      `relation ${edge.props.id as string} takes effect at ${jsonIso(start)}; ended_at must be later`,
+      {
+        field: "ended_at",
+      },
+    );
+  }
+  return retiredEdge(edge, null, at, known);
+}
+
+/**
  * Mark a relation version as no longer current because a newer relation superseded it.
  *
  * @param edge (EdgeRow): the edge row, current or already retired.
@@ -4454,7 +4485,8 @@ interface KeyedRelation {
  * Fold the inputs that share a relation id into one input per id, ending where applying them in turn would.
  *
  * Later properties overwrite earlier ones and keep their null values so a stored key is still removed, the newest
- * named event time wins, and the evidence records and their statements are joined in input order.
+ * named event time and the newest named ended_at win, and the evidence records and their statements are joined in
+ * input order.
  *
  * @param keyed (KeyedRelation[]): each input with its id, normalized type, evidence, and statements per record.
  * @param defaultEventTime (Date | null): the event time an input without one is written at.
@@ -4473,6 +4505,7 @@ function foldRelations(keyed: readonly KeyedRelation[], defaultEventTime: Date |
       ...first.rel,
       properties: { ...canonProps(first.rel.properties), ...canonProps(rel.properties) },
       event_time: named ?? first.rel.event_time,
+      ended_at: rel.ended_at ?? first.rel.ended_at,
     };
     first.evidence.push(...evidence);
     if (first.via !== null && via !== null) first.via.push(...via);
@@ -4686,6 +4719,11 @@ export async function upsertRelations(
         });
       }
       edge = { ...edge, props };
+    }
+    if (rel.ended_at != null && props.is_current) {
+      edge = endedEdge(edge, rel.ended_at, createdAt);
+      props = edge.props;
+      write = true;
     }
     if (tracker !== null && props.is_current) {
       const version = relationOf(edge);

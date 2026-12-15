@@ -813,6 +813,7 @@ export const RelationInput = z.strictObject({
   to_entity: entityRef,
   properties: props("relation property"),
   event_time: optDate,
+  ended_at: optDate,
   evidence: z.array(EvidenceInput).default([]),
   certifications: z
     .array(CertificationInput)

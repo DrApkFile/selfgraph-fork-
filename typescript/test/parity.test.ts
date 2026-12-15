@@ -6,7 +6,7 @@ import { chunkByChars, chunkText, loadTokenizer } from "../src/chunking.js";
 import { errorReason, ValidationError } from "../src/errors.js";
 import { obsidianVault, toOssie } from "../src/export.js";
 import { NERExtractor } from "../src/extraction/basic.js";
-import { assembleExtraction, isNoiseName, lenientTime } from "../src/extraction/extractor.js";
+import { assembleExtraction, isNoiseName, lenientSpan, lenientTime } from "../src/extraction/extractor.js";
 import {
   canonicalEntityId,
   contentHash,
@@ -300,6 +300,14 @@ describe("extraction, chunking, and retrieval helpers match Python", () => {
     expect(toJsonable(assembleExtraction(entities, relations, [], []))).toEqual(facts);
     for (const [name, expected] of Object.entries(fx.noise)) expect(isNoiseName(name), name).toBe(expected);
     for (const [props, expected] of fx.format_props) expect(formatProps(props)).toBe(expected);
+  });
+
+  it("lenientSpan keeps an end only after a start", () => {
+    const iso = ([start, end]: [Date | null, Date | null]) => [start && toIso(start), end && toIso(end)];
+    expect(iso(lenientSpan("1985", "1989"))).toEqual(["1985-01-01T00:00:00+00:00", "1989-01-01T00:00:00+00:00"]);
+    expect(lenientSpan(null, "1989")).toEqual([null, null]);
+    expect(iso(lenientSpan("1989", "1985"))).toEqual(["1989-01-01T00:00:00+00:00", null]);
+    expect(iso(lenientSpan("1985", "March 1989"))).toEqual(["1985-01-01T00:00:00+00:00", null]);
   });
 
   it("lenientTime accepts a bare year and drops unparseable text", () => {

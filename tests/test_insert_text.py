@@ -29,6 +29,7 @@ from selfgraph.extraction.extractor import (
     _DecisionsOut,
     _DecOut,
     _lenient_event_time,
+    _lenient_span,
     _PreferencesOut,
     _PrefOut,
     _RelationsOut,
@@ -819,6 +820,43 @@ def test_llm_year_event_time_is_stored_and_an_unparseable_one_keeps_its_relation
     assert res.warnings == []
     assert {r.type: r.event_time for r in res.relations} == {"JOINED": utc(2021), "KNOWS": None, "MET": None}
     assert run(g.retrieve("Ann Acme", as_of="2000-01-01")).subgraph.relations == []
+
+
+def test_lenient_span_keeps_an_end_only_after_a_start():
+    assert _lenient_span("1985", "1989") == (utc(1985), utc(1989))
+    assert _lenient_span(None, "1989") == (None, None)
+    assert _lenient_span("1989", "1985") == (utc(1989), None)
+    assert _lenient_span("1985", "March 1989") == (utc(1985), None)
+
+
+def test_llm_ended_at_ends_the_relation_it_extracts():
+    spans = {"WORKED_AT": ("1985", "1989"), "ADVISED": (None, "1989"), "VISITED": ("1989", "1985")}
+
+    class SpanLLM(FakeLLM):
+        async def generate(self, *, system, user, output):
+            name = "_" + output.__name__
+            if name == "_EntitiesOut":
+                return {"entities": [{"type": "Person", "name": "Ann"}, {"type": "Company", "name": "Acme"}]}
+            if name == "_RelationsOut":
+                assert "ended_at" in system
+                return {
+                    "relations": [
+                        {"from_name": "Ann", "type": rtype, "to_name": "Acme", "event_time": start, "ended_at": end}
+                        for rtype, (start, end) in spans.items()
+                    ]
+                }
+            return {name[1:-3].lower(): []}
+
+    g = fresh_graph("extract-span", llm=SpanLLM(), resolver="exact")
+    res = run(g.insert.text("Ann worked at Acme from 1985 to 1989.", source_id="doc"))
+    assert res.warnings == []
+    ended = {r.type: (r.is_current, r.invalidated_at, r.invalidated_by) for r in res.relations}
+    assert ended == {
+        "WORKED_AT": (False, utc(1989), None),
+        "ADVISED": (True, None, None),
+        "VISITED": (True, None, None),
+    }
+    assert {r.type for r in run(g.retrieve("Ann Acme", as_of="1987-01-01")).subgraph.relations} == {"WORKED_AT"}
 
 
 def test_custom_extractor_rejects_proto_properties():

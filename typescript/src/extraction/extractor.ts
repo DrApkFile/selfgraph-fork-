@@ -77,6 +77,7 @@ export const RelationOut = z.preprocess(
     type: z.string(),
     to_entity: z.string(),
     event_time: z.string().nullable().default(null),
+    ended_at: z.string().nullable().default(null),
     properties: z.record(z.string(), z.unknown()).optional(),
   }),
 );
@@ -166,6 +167,7 @@ export interface RawRelation {
   to_name: string;
   properties?: Record<string, unknown> | null;
   event_time?: string | null;
+  ended_at?: string | null;
   evidence?: ChunkEvidence | null;
 }
 
@@ -273,6 +275,22 @@ export function lenientTime(value: string | null | undefined): Date | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Parse an extracted start and end; an end kept needs a start before it, and an end without one is dropped.
+ *
+ * @param eventTime (string | null | undefined): the extracted event_time.
+ * @param endedAt (string | null | undefined): the extracted ended_at.
+ * @return ([Date | null, Date | null]): the start and the end, each null when absent or not kept.
+ */
+export function lenientSpan(
+  eventTime: string | null | undefined,
+  endedAt: string | null | undefined,
+): [Date | null, Date | null] {
+  const start = lenientTime(eventTime);
+  const end = lenientTime(endedAt);
+  return [start, start !== null && end !== null && end.getTime() > start.getTime() ? end : null];
 }
 
 /**
@@ -477,7 +495,12 @@ export function assembleExtraction(
 
   const relations = new Map<
     string,
-    Record<string, unknown> & { properties: JsonObject; event_time: Date | null; evidence: ChunkEvidence[] }
+    Record<string, unknown> & {
+      properties: JsonObject;
+      event_time: Date | null;
+      ended_at: Date | null;
+      evidence: ChunkEvidence[];
+    }
   >();
   const rows = new Map<string, number>();
   const clashed = new Set<string>();
@@ -505,6 +528,7 @@ export function assembleExtraction(
     props?: Record<string, unknown> | null,
     eventTime?: Date | null,
     evidence?: ChunkEvidence | null,
+    endedAt?: Date | null,
   ): string => {
     const rid = ids.relationId(fromId, rtype, toId);
     rejectReservedRelType(ids.normalizeRelType(rtype), rtype);
@@ -524,6 +548,7 @@ export function assembleExtraction(
         to_entity: toId,
         properties: {},
         event_time: null,
+        ended_at: null,
         evidence: [],
       });
     }
@@ -531,6 +556,7 @@ export function assembleExtraction(
     if (overwrites(relation, props, eventTime)) clashed.add(rid);
     Object.assign(relation.properties, props);
     if (eventTime != null) relation.event_time = eventTime;
+    if (endedAt != null) relation.ended_at = endedAt;
     const cited = relation.evidence;
     if (evidence && !cited.some((ev) => ev.chunk_id === evidence.chunk_id && ev.source_id === evidence.source_id)) {
       cited.push(evidence);
@@ -560,7 +586,8 @@ export function assembleExtraction(
             });
             promotedEnds.push([fromId, toId]);
           } else {
-            const rid = addRelation(fromId, rel.type, toId, rel.properties, lenientTime(rel.event_time), rel.evidence);
+            const [start, end] = lenientSpan(rel.event_time, rel.ended_at);
+            const rid = addRelation(fromId, rel.type, toId, rel.properties, start, rel.evidence, end);
             rows.set(rid, (rows.get(rid) ?? 0) + 1);
           }
         },

@@ -408,7 +408,7 @@ run concurrently, so dispatch by `output`, not call order.
 | Pass | Output model | Array item model and fields |
 |------|--------------|-----------------------------|
 | Entities | `EntitiesOut` (`entities`) | `EntityOut`: `type`, `name`, optional nullable `aliases`. |
-| Relations | `RelationsOut` (`relations`) | `RelationOut`: `from_entity`, `type`, `to_entity`, optional `properties` and nullable `event_time`. |
+| Relations | `RelationsOut` (`relations`) | `RelationOut`: `from_entity`, `type`, `to_entity`, optional `properties`, nullable `event_time` and nullable `ended_at`. |
 | Preferences | `PreferencesOut` (`preferences`) | `PreferenceOut`: `subject_entity`, `key`, `value_entity`; optional `stance` (default `preference`), nullable `about_entity` and `strength`. |
 | Decisions | `DecisionsOut` (`decisions`) | `DecisionOut`: `title`; optional nullable `actor_entity`, `summary`, `rationale`, `outcome_entity`, `status`, and arrays `alternative_entities` and `steps` (default empty). |
 | Decision steps | Nested in `DecisionOut.steps` | `StepOut`: `from_entity`, `type`, `to_entity`. |
@@ -687,8 +687,9 @@ a fraction after `.` or `,`, then `Z` or an offset such as `+05`, `+0530`, or
 `+05:30` below 24 hours. Basic forms such as `20210304`, week dates such as
 `2021-W09-4`, and ordinal dates are rejected.
 
-The `event_time` of each relation, preference, and decision in the facts is read
-the same way, as ISO 8601 only. A number or a boolean is rejected, not read as Unix seconds. A preference `strength` and an evidence `confidence`
+The `event_time` of each relation, preference, and decision in the facts, and a
+relation's [`ended_at`](resources.md#ending-a-relation), are read the same way,
+as ISO 8601 only. A number or a boolean is rejected, not read as Unix seconds. A preference `strength` and an evidence `confidence`
 must be numbers; text such as `"0.9"` and booleans are rejected. Both SDKs, the
 CLI `insert facts`, and the MCP `insert_facts` tool give the same errors.
 

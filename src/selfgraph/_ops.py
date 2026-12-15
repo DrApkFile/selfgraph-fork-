@@ -1506,6 +1506,13 @@ async def validate_facts(
     for at, rel in enumerate(facts.relations):
         _validate_own_id("relation", rel.id)
         _require_datetime("relation event_time", rel.event_time)
+        _require_datetime("relation ended_at", rel.ended_at)
+        if rel.ended_at is not None and rel.event_time is not None and aware(rel.ended_at) <= aware(rel.event_time):
+            raise ValidationError(
+                f"relation ended_at {json_iso(rel.ended_at)} must be later than its event_time "
+                f"{json_iso(rel.event_time)}",
+                field="ended_at",
+            )
         _reject_reserved_rel_type(_ids.normalize_rel_type(rel.type), rel.type)
         if not isinstance(rel.evidence, list | tuple):
             raise ValidationError(f"relation evidence must be a list, got {type_name(rel.evidence)}")
@@ -3802,6 +3809,26 @@ async def require_max_count(
         admitted.add(rid)
 
 
+def _ended(edge: dict, at: datetime, known: datetime) -> dict:
+    """End the current version an insert writes at the ended_at its input gives, as relations.end would afterwards.
+
+    The version is ended before contradictions are settled, so it holds no max_count slot and a later relation at
+    that endpoint takes the slot without retiring it.
+
+    @param edge (dict): the current edge row the insert writes.
+    @param at (datetime): the input's ended_at.
+    @param known (datetime): when the insert is written, for reads with known_at.
+    @return (dict): the edge row ended in place; raises ValidationError for an ended_at at or before its start.
+    """
+    start = effective_time(_relation_of(edge))
+    if at <= start:
+        raise ValidationError(
+            f"relation {edge['props']['id']} takes effect at {json_iso(start)}; ended_at must be later",
+            field="ended_at",
+        )
+    return _retired(edge, None, at, known)
+
+
 def _retired(edge: dict, by: str | None, at: datetime, known: datetime, *, in_place: bool = False) -> dict:
     """Mark a relation version as no longer current because a newer relation superseded it.
 
@@ -4245,7 +4272,8 @@ def _fold_relations(
     """Fold the inputs that share a relation id into one input per id, ending where applying them in turn would.
 
     Later properties overwrite earlier ones and keep their None values so a stored key is still removed, the newest
-    named event time wins, and the evidence records and their statements are joined in input order.
+    named event time and the newest named ended_at win, and the evidence records and their statements are joined in
+    input order.
 
     @param keyed (list[tuple]): each input as (id, type, relation, evidence, statements per evidence record or None).
     @param default_event_time (datetime | None): the event time an input without one is written at.
@@ -4262,6 +4290,7 @@ def _fold_relations(
             update={
                 "properties": {**_canon_props(first.properties), **_canon_props(rel.properties)},
                 "event_time": first.event_time if named is None else named,
+                "ended_at": first.ended_at if rel.ended_at is None else rel.ended_at,
             }
         )
         joined.extend(evidence)
@@ -4473,6 +4502,9 @@ async def upsert_relations(
                     invalidated_known_at=None if prev.is_current or reassert else prev.invalidated_known_at,
                 )
             edge = {**edge, "props": props}
+        if rel.ended_at is not None and props["is_current"]:
+            edge = _ended(edge, aware(rel.ended_at), created_at)
+            props, write = edge["props"], True
         if tracker is not None and props["is_current"]:
             version = _relation_of(edge)
             found = tracker.admit(

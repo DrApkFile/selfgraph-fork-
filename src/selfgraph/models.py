@@ -1235,6 +1235,7 @@ class RelationInput(InputModel):
     to_entity: EntityRef
     properties: dict[str, JsonValue] = Field(default_factory=dict)
     event_time: FactsTime = None
+    ended_at: FactsTime = None
     evidence: list[EvidenceInput] = Field(default_factory=list)
     certifications: list[CertificationInput] = Field(default_factory=list)
 
