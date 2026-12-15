@@ -221,6 +221,7 @@ export const FACTS_SCHEMA: JsonSchema = {
       to_entity: ref("Target entity."),
       properties: PROPS,
       event_time: WHEN,
+      ended_at: described("string", "When it stopped being true, ISO 8601."),
       evidence: items("Where the relation is stated.", ["source_id"], {
         source_id: described("string", "Source id."),
         chunk_id: described("string", "Chunk id in the source."),

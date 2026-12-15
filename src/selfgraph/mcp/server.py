@@ -331,6 +331,7 @@ FACTS_SCHEMA: dict[str, Any] = {
             to_entity=_ref("Target entity."),
             properties=_PROPS,
             event_time=_WHEN,
+            ended_at=_described("string", "When it stopped being true, ISO 8601."),
             evidence=_items(
                 "Where the relation is stated.",
                 ["source_id"],
